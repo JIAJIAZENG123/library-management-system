@@ -2343,6 +2343,245 @@
             font-weight: 600;
         }
 
+        .metric-card-link {
+            position: relative;
+            color: inherit;
+            text-decoration: none;
+            cursor: pointer;
+            transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+        }
+
+        .metric-card-link::after {
+            content: '→';
+            position: absolute;
+            top: 17px;
+            right: 18px;
+            color: var(--green);
+            font-size: 15px;
+            opacity: 0;
+            transform: translateX(-4px);
+            transition: opacity .2s ease, transform .2s ease;
+        }
+
+        .metric-card-link:hover {
+            border-color: #b8c5bb;
+            box-shadow: 0 8px 20px rgba(37, 51, 45, .07);
+            transform: translateY(-3px);
+        }
+
+        .metric-card-link:hover::after {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .donut-segment {
+            cursor: pointer;
+            animation: donut-draw .9s ease-out both;
+            transition: stroke-width .2s ease;
+        }
+
+        .donut-segment:hover {
+            stroke-width: 29;
+        }
+
+        .legend-item {
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color .18s ease;
+        }
+
+        .legend-item:hover,
+        .legend-item:focus {
+            outline: none;
+            background: #f2f3ed;
+        }
+
+        .trend-total {
+            text-decoration: none;
+            transition: background-color .18s ease;
+        }
+
+        .trend-total:hover {
+            background: #dce6dd;
+        }
+
+        .trend-line {
+            stroke-dasharray: 1200;
+            stroke-dashoffset: 1200;
+            animation: line-draw 1.2s .15s ease-out forwards;
+        }
+
+        .trend-area {
+            animation: area-fade .8s .45s both;
+        }
+
+        .trend-point {
+            cursor: pointer;
+            opacity: 0;
+            animation: point-fade .3s ease-out forwards;
+            transition: r .18s ease, stroke-width .18s ease;
+        }
+
+        .trend-point:hover {
+            r: 6;
+            stroke-width: 3;
+        }
+
+        .trend-value {
+            animation: chart-fade .5s .8s both;
+        }
+
+        .account-modal {
+            max-width: 480px;
+        }
+
+        .account-email {
+            max-width: 260px;
+            font-size: 12px;
+            word-break: break-all;
+        }
+
+        .account-role {
+            display: inline-flex;
+            padding: 3px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
+        .account-role.role-admin {
+            background: #eee8e2;
+            color: #83563f;
+        }
+
+        .account-role.role-reader {
+            background: var(--green-pale);
+            color: var(--green);
+        }
+
+        .protected-account {
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .account-action-message {
+            margin: -6px 0 16px;
+        }
+
+        .message-filters {
+            display: flex;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        .message-filters button {
+            padding: 6px 11px;
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            background: transparent;
+            color: var(--muted);
+            font-size: 11px;
+            cursor: pointer;
+            transition: background-color .18s ease, color .18s ease;
+        }
+
+        .message-filters button:hover {
+            background: var(--surface-muted);
+            color: var(--ink);
+        }
+
+        .message-filters button.active {
+            border-color: var(--green);
+            background: var(--green);
+            color: white;
+        }
+
+        .message-role.role-reader {
+            background: var(--green-pale);
+            color: var(--green);
+        }
+
+        .message-role.role-guest {
+            background: #f1ece3;
+            color: #8a6d46;
+        }
+
+        .record-filter {
+            height: 38px;
+            padding: 0 10px;
+            border: 1px solid var(--line);
+            border-radius: 5px;
+            background: var(--surface);
+            color: var(--text);
+            font-family: inherit;
+            font-size: 12px;
+        }
+
+        .record-date-filter {
+            width: 142px;
+        }
+
+        .filter-clear {
+            padding: 5px 0;
+            border: 0;
+            background: transparent;
+            color: var(--green);
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .records-page .table-toolbar,
+        .admin-page .table-toolbar {
+            flex-wrap: wrap;
+        }
+
+        .table-toolbar .result-count {
+            margin-left: auto;
+        }
+
+        @keyframes donut-draw {
+            from { stroke-dasharray: 0 439.823; }
+        }
+
+        @keyframes line-draw {
+            to { stroke-dashoffset: 0; }
+        }
+
+        @keyframes area-fade {
+            from { opacity: 0; }
+            to { opacity: .07; }
+        }
+
+        @keyframes point-fade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes chart-fade {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .metric-card-link,
+            .donut-segment,
+            .trend-line,
+            .trend-area,
+            .trend-point,
+            .trend-value {
+                animation: none;
+                transition: none;
+            }
+
+            .trend-line {
+                stroke-dashoffset: 0;
+            }
+
+            .trend-area { opacity: .07; }
+            .trend-point { opacity: 1; }
+        }
+
         @keyframes fade-in {
             from { opacity: 0; }
             to { opacity: 1; }
@@ -2812,6 +3051,7 @@
                     <router-link to="/messages">{{ currentUser && currentUser.isAdmin ? '留言管理' : '读者留言' }}</router-link>
                     <router-link v-if="currentUser && currentUser.isAdmin" to="/admin" exact>工作台</router-link>
                     <router-link v-if="currentUser && currentUser.isAdmin" to="/admin/books">图书管理</router-link>
+                    <router-link v-if="currentUser && currentUser.isAdmin" to="/admin/accounts">账号管理</router-link>
                 </nav>
 
                 <div class="user-area" v-if="currentUser">

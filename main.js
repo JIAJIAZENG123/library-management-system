@@ -193,6 +193,50 @@ const dataService = {
         return users[index];
     },
 
+    updateAccount(account) {
+        const users = this.getUsers();
+        const index = users.findIndex(user => user.id === account.id);
+        if (index === -1) return { error: '账号不存在' };
+        if (users[index].isAdmin) return { error: '管理员账号不能在此修改' };
+
+        const username = account.username.trim();
+        const email = account.email.trim();
+        if (users.some(user => user.id !== account.id && user.username.toLowerCase() === username.toLowerCase())) {
+            return { error: '用户名已存在' };
+        }
+        if (users.some(user => user.id !== account.id && user.email.toLowerCase() === email.toLowerCase())) {
+            return { error: '邮箱已存在' };
+        }
+
+        const updated = { ...users[index], username, email };
+        if (account.password) updated.password = account.password;
+        users[index] = updated;
+        localStorage.setItem('users', JSON.stringify(users));
+
+        const records = this.getBorrowRecords().map(record =>
+            record.userId === account.id ? { ...record, username } : record
+        );
+        localStorage.setItem('borrowRecords', JSON.stringify(records));
+        const messages = this.getMessages().map(message =>
+            message.userId === account.id ? { ...message, name: username } : message
+        );
+        localStorage.setItem('messages', JSON.stringify(messages));
+        return updated;
+    },
+
+    deleteUser(id) {
+        const user = this.getUserById(id);
+        if (!user) return { error: '账号不存在' };
+        if (user.isAdmin) return { error: '管理员账号不能删除' };
+        if (this.getBorrowRecords().some(record => record.userId === user.id && !record.returned)) {
+            return { error: '该读者仍有未归还图书，暂时不能删除' };
+        }
+
+        const users = this.getUsers().filter(item => item.id !== user.id);
+        localStorage.setItem('users', JSON.stringify(users));
+        return { success: true };
+    },
+
     getBorrowRecords() {
         return JSON.parse(localStorage.getItem('borrowRecords') || '[]');
     },
@@ -628,6 +672,11 @@ const BorrowRecords = {
                     </svg>
                     <input type="search" v-model="searchQuery" placeholder="搜索书名或借阅人" aria-label="搜索借阅记录">
                 </div>
+                <select class="record-filter" v-model="statusFilter" aria-label="按状态筛选">
+                    <option value="">全部状态</option><option value="borrowing">借阅中</option><option value="returned">已归还</option>
+                </select>
+                <input class="record-filter record-date-filter" type="date" v-model="dateFilter" aria-label="按借出日期筛选">
+                <button v-if="hasFilters" type="button" class="filter-clear" @click="clearFilters">清除筛选</button>
                 <span class="result-count">共 {{ filteredRecords.length }} 条记录</span>
             </div>
             <div class="table-scroll" v-if="filteredRecords.length">
@@ -657,30 +706,59 @@ const BorrowRecords = {
                 </table>
             </div>
             <div class="empty-state" v-else>
-                <h3>{{ searchQuery ? '没有匹配的借阅记录' : '还没有借阅记录' }}</h3>
-                <p>{{ searchQuery ? '请尝试其他书名或借阅人。' : '借阅图书后，记录会显示在这里。' }}</p>
-                <router-link v-if="!searchQuery" to="/" class="text-link">去馆藏图书看看</router-link>
+                <h3>{{ hasFilters ? '没有匹配的借阅记录' : '还没有借阅记录' }}</h3>
+                        <p>{{ hasFilters ? '请调整筛选条件后重试。' : '借阅图书后，记录会显示在这里。' }}</p>
+                        <router-link v-if="!hasFilters && !(currentUser && currentUser.isAdmin)" to="/" class="text-link">去馆藏图书看看</router-link>
             </div>
         </section>
     `,
     data() {
         return {
             records: [],
-            searchQuery: ''
+            searchQuery: '',
+            statusFilter: '',
+            dateFilter: ''
         };
     },
     computed: {
+        hasFilters() {
+            return !!(this.searchQuery || this.statusFilter || this.dateFilter);
+        },
         filteredRecords() {
-            if (!this.searchQuery) {
-                return this.records;
-            }
-            return dataService.searchBorrowRecords(this.searchQuery);
+            const query = this.searchQuery.trim().toLowerCase();
+            return this.records.filter(record => {
+                const matchesQuery = !query || record.bookTitle.toLowerCase().includes(query) || record.username.toLowerCase().includes(query);
+                const matchesStatus = !this.statusFilter || (this.statusFilter === 'returned' ? record.returned : !record.returned);
+                const matchesDate = !this.dateFilter || this.dateKey(new Date(record.borrowDate)) === this.dateFilter;
+                return matchesQuery && matchesStatus && matchesDate;
+            });
         }
     },
     created() {
+        this.applyRouteFilters();
         this.loadRecords();
     },
+    watch: {
+        '$route'() {
+            this.applyRouteFilters();
+        }
+    },
     methods: {
+        applyRouteFilters() {
+            this.statusFilter = this.$route.query.status || '';
+            this.dateFilter = this.$route.query.date || '';
+        },
+        clearFilters() {
+            this.searchQuery = '';
+            this.statusFilter = '';
+            this.dateFilter = '';
+            if (Object.keys(this.$route.query).length) this.$router.replace({ query: {} });
+        },
+        dateKey(date) {
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return date.getFullYear() + '-' + month + '-' + day;
+        },
         loadRecords() {
             if (this.currentUser && this.currentUser.isAdmin) {
                 this.records = dataService.getBorrowRecords();
@@ -729,7 +807,11 @@ const Admin = {
                         </svg>
                         <input type="search" v-model="searchQuery" placeholder="搜索书名、作者、ISBN 或分类" aria-label="搜索管理图书" @input="filterBooks">
                     </div>
-                    <span class="result-count">共 {{ filteredBooks.length }} 本图书</span>
+                    <select class="record-filter" v-model="categoryFilter" @change="filterBooks" aria-label="按分类筛选图书">
+                        <option value="">全部图书分类</option>
+                        <option v-for="category in categories" :key="category" :value="category">{{ category }}</option>
+                    </select>
+                    <span class="result-count">共 {{ filteredBooks.length }} 种图书</span>
                 </div>
 
                 <div class="admin-table-container" v-if="filteredBooks.length">
@@ -895,6 +977,7 @@ const Admin = {
             books: [],
             filteredBooks: [],
             searchQuery: '',
+            categoryFilter: '',
             showAddModal: false,
             showEditModal: false,
             newBook: {
@@ -909,8 +992,21 @@ const Admin = {
             editingBook: null
         };
     },
+    computed: {
+        categories() {
+            return [...new Set(this.books.map(book => book.category))];
+        }
+    },
     created() {
+        this.categoryFilter = this.$route.query.category || '';
         this.loadBooks();
+        this.filterBooks();
+    },
+    watch: {
+        '$route'(to) {
+            this.categoryFilter = to.query.category || '';
+            this.filterBooks();
+        }
     },
     methods: {
         loadBooks() {
@@ -918,18 +1014,14 @@ const Admin = {
             this.filteredBooks = [...this.books];
         },
         filterBooks() {
-            if (!this.searchQuery) {
-                this.filteredBooks = [...this.books];
-                return;
-            }
-            
-            const query = this.searchQuery.toLowerCase();
-            this.filteredBooks = this.books.filter(book => 
-                book.title.toLowerCase().includes(query) ||
-                book.author.toLowerCase().includes(query) ||
-                book.isbn.toLowerCase().includes(query) ||
-                book.category.toLowerCase().includes(query)
-            );
+            const query = this.searchQuery.trim().toLowerCase();
+            this.filteredBooks = this.books.filter(book => {
+                const matchesCategory = !this.categoryFilter || book.category === this.categoryFilter;
+                const matchesQuery = !query || book.title.toLowerCase().includes(query) ||
+                    book.author.toLowerCase().includes(query) || book.isbn.toLowerCase().includes(query) ||
+                    book.category.toLowerCase().includes(query);
+                return matchesCategory && matchesQuery;
+            });
         },
         openAddModal() {
             this.resetNewBook();
@@ -956,7 +1048,7 @@ const Admin = {
                 alert(result.error);
             } else {
                 this.books.push(result);
-                this.filteredBooks = [...this.books]; // 更新显示的图书列表
+                this.filterBooks(); // 保留当前分类和搜索筛选
                 this.closeAddModal();
                 // 显示成功消息
                 alert('图书添加成功！');
@@ -994,7 +1086,7 @@ const Admin = {
                 const index = this.books.findIndex(b => b.id === this.editingBook.id);
                 if (index !== -1) {
                     this.books.splice(index, 1, result);
-                    this.filteredBooks = [...this.books]; // 更新显示的图书列表
+                    this.filterBooks(); // 保留当前分类和搜索筛选
                 }
                 this.cancelEdit();
                 // 显示成功消息
@@ -1373,6 +1465,165 @@ const Profile = {
     }
 };
 
+const AccountManagement = {
+    props: ['currentUser'],
+    template: `
+        <section class="main-content admin-page">
+            <div class="admin-header">
+                <div>
+                    <p class="eyebrow">ACCOUNT MANAGEMENT</p>
+                    <h1>账号管理</h1>
+                    <p>维护普通读者账号，管理员账号固定保留。</p>
+                </div>
+                <button v-if="isAdmin" type="button" class="admin-button" @click="openAdd">新增读者</button>
+            </div>
+            <div v-if="isAdmin">
+                <div class="table-toolbar">
+                    <div class="search-box admin-search">
+                        <input type="search" v-model="searchQuery" placeholder="搜索用户名或邮箱" aria-label="搜索账号">
+                    </div>
+                    <span class="result-count">共 {{ users.length }} 个账号 · {{ readerCount }} 名读者</span>
+                </div>
+                <p v-if="actionMessage" class="form-status-message account-action-message">{{ actionMessage }}</p>
+                <div class="admin-table-container" v-if="filteredUsers.length">
+                    <table class="admin-table account-table">
+                        <thead><tr><th>用户名</th><th>邮箱</th><th>角色</th><th>借阅记录</th><th>操作</th></tr></thead>
+                        <tbody>
+                            <tr v-for="user in filteredUsers" :key="user.id">
+                                <td class="book-title-cell">{{ user.username }}</td>
+                                <td class="account-email">{{ user.email }}</td>
+                                <td><span class="account-role" :class="user.isAdmin ? 'role-admin' : 'role-reader'">{{ user.isAdmin ? '管理员' : '普通读者' }}</span></td>
+                                <td>{{ recordCount(user.id) }} 条</td>
+                                <td class="admin-actions-cell">
+                                    <template v-if="!user.isAdmin">
+                                        <button type="button" class="action-button edit-button" @click="openEdit(user)">编辑</button>
+                                        <button type="button" class="action-button delete-button" @click="removeAccount(user)">删除</button>
+                                    </template>
+                                    <span v-else class="protected-account">系统保护</span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="empty-state" v-else><h3>没有匹配的账号</h3><p>请尝试其他用户名或邮箱。</p></div>
+
+                <div class="modal-overlay" v-if="showModal" @click.self="closeModal">
+                    <div class="modal-container account-modal">
+                        <div class="modal-header">
+                            <h3>{{ editingId ? '编辑读者账号' : '新增读者账号' }}</h3>
+                            <button type="button" class="modal-close" @click="closeModal">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <form class="book-form" @submit.prevent="saveAccount">
+                                <div class="form-group"><label>用户名</label><input type="text" v-model="form.username" maxlength="20" required></div>
+                                <div class="form-group"><label>邮箱</label><input type="email" v-model="form.email" required></div>
+                                <div class="form-group">
+                                    <label>{{ editingId ? '重置密码（留空则不修改）' : '登录密码' }}</label>
+                                    <input type="password" v-model="form.password" minlength="6" :required="!editingId" placeholder="至少 6 位">
+                                </div>
+                                <p v-if="formError" class="error">{{ formError }}</p>
+                                <div class="modal-actions">
+                                    <button type="button" class="cancel-button" @click="closeModal">取消</button>
+                                    <button type="submit" class="submit-button">{{ editingId ? '保存更改' : '创建账号' }}</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div v-else class="no-permission"><h2>暂无管理员权限</h2><p>账号管理仅向管理员开放。</p></div>
+        </section>
+    `,
+    data() {
+        return {
+            users: [],
+            records: [],
+            searchQuery: '',
+            showModal: false,
+            editingId: null,
+            form: { username: '', email: '', password: '' },
+            formError: '',
+            actionMessage: ''
+        };
+    },
+    computed: {
+        isAdmin() {
+            return !!(this.currentUser && this.currentUser.isAdmin);
+        },
+        readerCount() {
+            return this.users.filter(user => !user.isAdmin).length;
+        },
+        filteredUsers() {
+            const query = this.searchQuery.trim().toLowerCase();
+            if (!query) return this.users;
+            return this.users.filter(user => user.username.toLowerCase().includes(query) || user.email.toLowerCase().includes(query));
+        }
+    },
+    created() {
+        if (this.isAdmin) this.loadData();
+    },
+    methods: {
+        loadData() {
+            this.users = dataService.getUsers();
+            this.records = dataService.getBorrowRecords();
+        },
+        recordCount(userId) {
+            return this.records.filter(record => record.userId === userId).length;
+        },
+        openAdd() {
+            this.editingId = null;
+            this.form = { username: '', email: '', password: '' };
+            this.formError = '';
+            this.showModal = true;
+        },
+        openEdit(user) {
+            this.editingId = user.id;
+            this.form = { username: user.username, email: user.email, password: '' };
+            this.formError = '';
+            this.showModal = true;
+        },
+        closeModal() {
+            this.showModal = false;
+            this.formError = '';
+        },
+        saveAccount() {
+            const username = this.form.username.trim();
+            const email = this.form.email.trim();
+            const password = this.form.password.trim();
+            this.formError = '';
+            if (!username || !email) {
+                this.formError = '用户名和邮箱不能为空。';
+                return;
+            }
+            if ((!this.editingId || password) && password.length < 6) {
+                this.formError = '密码至少需要 6 位。';
+                return;
+            }
+
+            const result = this.editingId
+                ? dataService.updateAccount({ id: this.editingId, username, email, password })
+                : dataService.addUser({ username, email, password, isAdmin: false });
+            if (result.error) {
+                this.formError = result.error;
+                return;
+            }
+            this.loadData();
+            this.closeModal();
+            this.actionMessage = this.editingId ? '读者账号已更新。' : '读者账号已创建。';
+        },
+        removeAccount(user) {
+            if (!confirm('确定删除读者“' + user.username + '”吗？历史借阅记录会保留。')) return;
+            const result = dataService.deleteUser(user.id);
+            if (result.error) {
+                alert(result.error);
+                return;
+            }
+            this.loadData();
+            this.actionMessage = '读者账号已删除。';
+        }
+    }
+};
+
 const AdminDashboard = {
     props: ['currentUser'],
     template: `
@@ -1387,31 +1638,31 @@ const AdminDashboard = {
             </div>
 
             <div class="dashboard-metrics">
-                <div class="metric-card">
+                <router-link to="/admin/books" class="metric-card metric-card-link">
                     <span class="metric-label">图书种类</span>
                     <strong>{{ books.length }}<small>种</small></strong>
                     <span class="metric-subtext">{{ categorySegments.length }} 个馆藏分类</span>
-                </div>
-                <div class="metric-card">
+                </router-link>
+                <router-link to="/admin/books" class="metric-card metric-card-link">
                     <span class="metric-label">馆藏总册数</span>
                     <strong>{{ totalCopies }}<small>册</small></strong>
                     <span class="metric-subtext">当前可借 {{ availableCopies }} 册</span>
-                </div>
-                <div class="metric-card">
+                </router-link>
+                <router-link to="/admin/accounts" class="metric-card metric-card-link">
                     <span class="metric-label">注册读者</span>
                     <strong>{{ readerCount }}<small>人</small></strong>
-                    <span class="metric-subtext">不含管理员账号</span>
-                </div>
-                <div class="metric-card">
+                    <span class="metric-subtext">进入账号管理</span>
+                </router-link>
+                <router-link :to="{ path: '/borrow-records', query: { status: 'borrowing' } }" class="metric-card metric-card-link">
                     <span class="metric-label">当前在借</span>
                     <strong>{{ activeRecords.length }}<small>册</small></strong>
-                    <span class="metric-subtext">尚未归还的图书</span>
-                </div>
-                <div class="metric-card">
-                    <span class="metric-label">游客留言</span>
-                    <strong>{{ guestMessageCount }}<small>条</small></strong>
-                    <router-link to="/messages" class="metric-sub-link">前往留言管理 <span aria-hidden="true">→</span></router-link>
-                </div>
+                    <span class="metric-subtext">查看未归还记录</span>
+                </router-link>
+                <router-link to="/messages" class="metric-card metric-card-link">
+                    <span class="metric-label">留言总数</span>
+                    <strong>{{ messageCount }}<small>条</small></strong>
+                    <span class="metric-subtext">游客 {{ guestMessageCount }} · 读者 {{ readerMessageCount }}</span>
+                </router-link>
             </div>
 
             <div class="dashboard-charts">
@@ -1424,16 +1675,17 @@ const AdminDashboard = {
                         <div class="donut-wrapper">
                             <svg class="donut-chart" viewBox="0 0 200 200" role="img" aria-label="图书分类分布饼图">
                                 <circle class="donut-base" cx="100" cy="100" r="70"></circle>
-                                <circle v-for="segment in categorySegments" :key="segment.name" class="donut-segment" cx="100" cy="100" r="70"
-                                    :stroke="segment.color" :stroke-dasharray="segment.dashArray" :stroke-dashoffset="segment.dashOffset">
-                                    <title>{{ segment.name }}：{{ segment.count }} 种，占 {{ segment.percentage }}%</title>
+                                <circle v-for="(segment, index) in categorySegments" :key="segment.name" class="donut-segment" cx="100" cy="100" r="70"
+                                    :stroke="segment.color" :stroke-dasharray="segment.dashArray" :stroke-dashoffset="segment.dashOffset"
+                                    :style="{ animationDelay: (index * 0.08) + 's' }" @click="goToCategory(segment.name)">
+                                    <title>{{ segment.name }}：{{ segment.count }} 种，占 {{ segment.percentage }}%，点击查看图书</title>
                                 </circle>
                                 <text class="donut-total" x="100" y="96" text-anchor="middle">{{ books.length }}</text>
                                 <text class="donut-label" x="100" y="118" text-anchor="middle">种图书</text>
                             </svg>
                         </div>
                         <div class="chart-legend">
-                            <div class="legend-item" v-for="segment in categorySegments" :key="segment.name">
+                            <div class="legend-item" v-for="segment in categorySegments" :key="segment.name" role="button" tabindex="0" @click="goToCategory(segment.name)" @keydown.enter="goToCategory(segment.name)">
                                 <span class="legend-color" :style="{ backgroundColor: segment.color }"></span>
                                 <span class="legend-name">{{ segment.name }}</span>
                                 <strong>{{ segment.count }} 种</strong>
@@ -1447,7 +1699,7 @@ const AdminDashboard = {
                 <section class="chart-panel trend-chart-panel">
                     <div class="chart-panel-heading">
                         <div><h2>近 7 日借阅趋势</h2><p>按每日实际借出图书册数统计</p></div>
-                        <span class="trend-total">共 {{ recentBorrowTotal }} 册</span>
+                        <router-link to="/borrow-records" class="trend-total">共 {{ recentBorrowTotal }} 册 · 查看记录</router-link>
                     </div>
                     <div class="trend-chart-wrapper">
                         <svg class="trend-chart" viewBox="0 0 660 230" role="img" aria-label="近七日借阅趋势折线图">
@@ -1458,9 +1710,9 @@ const AdminDashboard = {
                             <text class="trend-axis-value" x="30" y="194" text-anchor="end">0</text>
                             <polygon class="trend-area" :points="trendAreaPoints"></polygon>
                             <polyline class="trend-line" :points="trendPoints"></polyline>
-                            <g v-for="point in trendPointsData" :key="point.key">
-                                <circle class="trend-point" :cx="point.x" :cy="point.y" r="4.5">
-                                    <title>{{ point.fullDate }}：借阅 {{ point.count }} 册</title>
+                            <g v-for="(point, index) in trendPointsData" :key="point.key">
+                                <circle class="trend-point" :cx="point.x" :cy="point.y" r="4.5" :style="{ animationDelay: (0.35 + index * 0.08) + 's' }" @click="goToBorrowDate(point.key)">
+                                    <title>{{ point.fullDate }}：借阅 {{ point.count }} 册，点击查看当日记录</title>
                                 </circle>
                                 <text class="trend-value" :x="point.x" :y="point.y - 12" text-anchor="middle">{{ point.count }}</text>
                                 <text class="trend-day" :x="point.x" y="216" text-anchor="middle">{{ point.label }}</text>
@@ -1507,8 +1759,14 @@ const AdminDashboard = {
         readerCount() {
             return this.users.filter(user => !user.isAdmin).length;
         },
+        messageCount() {
+            return this.messages.length;
+        },
         guestMessageCount() {
             return this.messages.filter(message => !message.userId).length;
+        },
+        readerMessageCount() {
+            return this.messages.filter(message => message.userId).length;
         },
         categorySegments() {
             const counts = {};
@@ -1581,6 +1839,12 @@ const AdminDashboard = {
         this.messages = dataService.getMessages();
     },
     methods: {
+        goToCategory(category) {
+            this.$router.push({ path: '/admin/books', query: { category } });
+        },
+        goToBorrowDate(date) {
+            this.$router.push({ path: '/borrow-records', query: { date } });
+        },
         dateKey(date) {
             const month = String(date.getMonth() + 1).padStart(2, '0');
             const day = String(date.getDate()).padStart(2, '0');
@@ -1597,9 +1861,9 @@ const Messages = {
                 <div>
                     <p class="eyebrow">READER MESSAGES</p>
                     <h1>{{ isAdmin ? '留言管理' : '读者留言' }}</h1>
-                    <p class="page-description">{{ isAdmin ? '查看游客提交的想读书目与建议，并进行回复。' : '想读什么书、希望图书馆增加什么馆藏，都可以写下来。' }}</p>
+                    <p class="page-description">{{ isAdmin ? '同步查看游客和普通读者的留言，并进行回复。' : '想读什么书、希望图书馆增加什么馆藏，都可以写下来。' }}</p>
                 </div>
-                <div class="collection-total"><strong>{{ displayedMessages.length }}</strong>{{ isAdmin ? '条游客留言' : '条读者留言' }}</div>
+                <div class="collection-total"><strong>{{ messages.length }}</strong>条留言</div>
             </div>
 
             <div class="messages-layout" :class="{ 'admin-messages-layout': isAdmin }">
@@ -1630,15 +1894,20 @@ const Messages = {
 
                 <section class="message-list-panel">
                     <div class="message-list-heading">
-                        <h2>{{ isAdmin ? '游客留言' : '留言板' }}</h2>
-                        <span class="result-count">{{ isAdmin ? '仅显示游客提交的内容' : '最新留言在前' }}</span>
+                        <h2>{{ isAdmin ? '留言列表' : '留言板' }}</h2>
+                        <span class="result-count">{{ isAdmin ? '游客与普通读者留言已同步' : '最新留言在前' }}</span>
+                    </div>
+                    <div class="message-filters" v-if="isAdmin">
+                        <button type="button" :class="{ active: messageFilter === 'all' }" @click="messageFilter = 'all'">全部 {{ messages.length }}</button>
+                        <button type="button" :class="{ active: messageFilter === 'guest' }" @click="messageFilter = 'guest'">游客 {{ guestMessages.length }}</button>
+                        <button type="button" :class="{ active: messageFilter === 'reader' }" @click="messageFilter = 'reader'">普通读者 {{ readerMessages.length }}</button>
                     </div>
                     <div class="message-list" v-if="displayedMessages.length">
                         <article class="message-item" v-for="message in displayedMessages" :key="message.id">
                             <div class="message-item-avatar">{{ message.name.charAt(0) }}</div>
                             <div class="message-item-body">
                                 <div class="message-item-meta">
-                                    <div><strong>{{ message.name }}</strong><span class="message-role">{{ messageRole(message) }}</span></div>
+                                    <div><strong>{{ message.name }}</strong><span class="message-role" :class="message.userId ? 'role-reader' : 'role-guest'">{{ messageRole(message) }}</span></div>
                                     <time>{{ formatDate(message.createdAt) }}</time>
                                 </div>
                                 <p v-if="message.bookTitle" class="message-book-title">想读：{{ message.bookTitle }}</p>
@@ -1648,7 +1917,7 @@ const Messages = {
                                     <p>{{ message.reply.content }}</p>
                                 </div>
                                 <div class="reply-editor" v-if="isAdmin">
-                                    <label :for="'reply-' + message.id">回复游客</label>
+                                    <label :for="'reply-' + message.id">回复{{ messageRole(message) }}</label>
                                     <textarea :id="'reply-' + message.id" v-model="replyDrafts[message.id]" maxlength="300" placeholder="填写回复内容"></textarea>
                                     <p v-if="replyErrors[message.id]" class="reply-error">{{ replyErrors[message.id] }}</p>
                                     <div class="reply-actions">
@@ -1660,8 +1929,8 @@ const Messages = {
                         </article>
                     </div>
                     <div class="empty-state" v-else>
-                        <h3>{{ isAdmin ? '暂无游客留言' : '留言板还是空的' }}</h3>
-                        <p>{{ isAdmin ? '游客提交留言后，会显示在这里。' : '来写下第一条留言，推荐一本你想读的书。' }}</p>
+                        <h3>{{ isAdmin ? '当前分类暂无留言' : '留言板还是空的' }}</h3>
+                        <p>{{ isAdmin ? '新的游客或读者留言会同步显示在这里。' : '来写下第一条留言，推荐一本你想读的书。' }}</p>
                     </div>
                 </section>
             </div>
@@ -1679,27 +1948,47 @@ const Messages = {
             success: '',
             replyDrafts: {},
             replyErrors: {},
-            replySuccessId: null
+            replySuccessId: null,
+            messageFilter: 'all'
         };
     },
     computed: {
         isAdmin() {
             return !!(this.currentUser && this.currentUser.isAdmin);
         },
+        guestMessages() {
+            return this.messages.filter(message => !message.userId);
+        },
+        readerMessages() {
+            return this.messages.filter(message => message.userId);
+        },
         displayedMessages() {
-            return this.isAdmin ? this.messages.filter(message => !message.userId) : this.messages;
+            if (!this.isAdmin || this.messageFilter === 'all') return this.messages;
+            return this.messageFilter === 'guest' ? this.guestMessages : this.readerMessages;
         }
     },
     created() {
-        this.messages = dataService.getMessages();
-        this.messages.forEach(message => {
-            this.$set(this.replyDrafts, message.id, message.reply ? message.reply.content : '');
-        });
+        this.loadMessages();
         if (this.currentUser && !this.isAdmin) {
             this.form.name = this.currentUser.username;
         }
     },
+    mounted() {
+        window.addEventListener('storage', this.syncMessages);
+    },
+    beforeDestroy() {
+        window.removeEventListener('storage', this.syncMessages);
+    },
     methods: {
+        loadMessages() {
+            this.messages = dataService.getMessages();
+            this.messages.forEach(message => {
+                this.$set(this.replyDrafts, message.id, message.reply ? message.reply.content : '');
+            });
+        },
+        syncMessages(event) {
+            if (event.key === 'messages') this.loadMessages();
+        },
         submitMessage() {
             const name = this.form.name.trim();
             const bookTitle = this.form.bookTitle.trim();
@@ -1780,6 +2069,7 @@ const routes = [
     { path: '/messages', component: Messages, props: true },
     { path: '/admin', component: AdminDashboard, props: true },
     { path: '/admin/books', component: Admin, props: true },
+    { path: '/admin/accounts', component: AccountManagement, props: true },
     { path: '/login', component: Login, props: true },
     { path: '/register', component: Register, props: true }
 ];
