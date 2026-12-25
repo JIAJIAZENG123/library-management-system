@@ -9,7 +9,7 @@ function initializeLocalStorage() {
                 category: '科幻', 
                 stock: 5, 
                 description: '地球文明向宇宙发出信息，被三体世界捕获，三体人决定入侵地球。',
-                image_url: 'covers/1.jpg'
+                image_url: '1.jpg'
             },
             { 
                 id: 2, 
@@ -19,7 +19,7 @@ function initializeLocalStorage() {
                 category: '文学', 
                 stock: 3, 
                 description: '讲述了农村人福贵悲惨的人生，展示了中国人在困境中的坚强。',
-                image_url: 'covers/2.jpg'
+                image_url: '2.jpg'
             },
             { 
                 id: 3, 
@@ -29,7 +29,7 @@ function initializeLocalStorage() {
                 category: '小说', 
                 stock: 4, 
                 description: '在一家僻静的杂货店，写下烦恼投进去，第二天就会得到回答。',
-                image_url: 'covers/3.jpg'
+                image_url: '3.jpg'
             },
             { 
                 id: 4, 
@@ -39,7 +39,7 @@ function initializeLocalStorage() {
                 category: '文学', 
                 stock: 2, 
                 description: '讽刺小说，描写了抗战初期知识分子的群像。',
-                image_url: 'covers/4.jpg'
+                image_url: '4.jpg'
             },
             { 
                 id: 5, 
@@ -49,7 +49,7 @@ function initializeLocalStorage() {
                 category: '教育', 
                 stock: 8, 
                 description: '该书以Vue.js框架为核心，面向初学者系统讲解现代前端开发技术。',
-                image_url: 'covers/5.jpg'
+                image_url: '5.jpg'
             }
         ];
         
@@ -1403,7 +1403,7 @@ const Admin = {
             
             // 默认图书封面
             if (!this.newBook.image_url) {
-                this.newBook.image_url = 'covers/placeholder.svg';
+                this.newBook.image_url = 'placeholder.svg';
             }
             
             const result = await dataService.addBook({ ...this.newBook });
@@ -1440,7 +1440,7 @@ const Admin = {
             
             // 默认图书封面
             if (!this.editingBook.image_url) {
-                this.editingBook.image_url = 'covers/placeholder.svg';
+                this.editingBook.image_url = 'placeholder.svg';
             }
             
             const result = await dataService.updateBook(this.editingBook);
