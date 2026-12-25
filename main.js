@@ -9,7 +9,7 @@ function initializeLocalStorage() {
                 category: '科幻', 
                 stock: 5, 
                 description: '地球文明向宇宙发出信息，被三体世界捕获，三体人决定入侵地球。',
-                image_url: 'https://img1.doubanio.com/view/subject/s/public/s2768378.jpg'
+                image_url: 'covers/1.jpg'
             },
             { 
                 id: 2, 
@@ -19,7 +19,7 @@ function initializeLocalStorage() {
                 category: '文学', 
                 stock: 3, 
                 description: '讲述了农村人福贵悲惨的人生，展示了中国人在困境中的坚强。',
-                image_url: 'https://img2.doubanio.com/view/subject/s/public/s29053580.jpg'
+                image_url: 'covers/2.jpg'
             },
             { 
                 id: 3, 
@@ -29,7 +29,7 @@ function initializeLocalStorage() {
                 category: '小说', 
                 stock: 4, 
                 description: '在一家僻静的杂货店，写下烦恼投进去，第二天就会得到回答。',
-                image_url: 'https://img2.doubanio.com/view/subject/s/public/s27264181.jpg'
+                image_url: 'covers/3.jpg'
             },
             { 
                 id: 4, 
@@ -39,7 +39,7 @@ function initializeLocalStorage() {
                 category: '文学', 
                 stock: 2, 
                 description: '讽刺小说，描写了抗战初期知识分子的群像。',
-                image_url: 'https://ts3.tc.mm.bing.net/th/id/OIP-C.j3uEDeLxdycQf8hoUdmC-gHaLn?rs=1&pid=ImgDetMain&o=7&rm=3'
+                image_url: 'covers/4.jpg'
             },
             { 
                 id: 5, 
@@ -49,7 +49,7 @@ function initializeLocalStorage() {
                 category: '教育', 
                 stock: 8, 
                 description: '该书以Vue.js框架为核心，面向初学者系统讲解现代前端开发技术。',
-                image_url: 'https://www.tup.tsinghua.edu.cn/upload/bigbookimg3/102409-01.jpg'
+                image_url: 'covers/5.jpg'
             }
         ];
         
@@ -65,9 +65,9 @@ function initializeLocalStorage() {
             },
             { 
                 id: 2, 
-                username: 'reader', 
+                username: '张三', 
                 password: '123456', 
-                email: 'reader@library.com', 
+                email: 'zhangsan@library.com', 
                 isAdmin: false,
                 avatar: '',
                 bio: '热爱阅读的普通读者。'
@@ -1403,7 +1403,7 @@ const Admin = {
             
             // 默认图书封面
             if (!this.newBook.image_url) {
-                this.newBook.image_url = 'https://via.placeholder.com/150x200?text=无封面';
+                this.newBook.image_url = 'covers/placeholder.svg';
             }
             
             const result = await dataService.addBook({ ...this.newBook });
@@ -1440,7 +1440,7 @@ const Admin = {
             
             // 默认图书封面
             if (!this.editingBook.image_url) {
-                this.editingBook.image_url = 'https://via.placeholder.com/150x200?text=无封面';
+                this.editingBook.image_url = 'covers/placeholder.svg';
             }
             
             const result = await dataService.updateBook(this.editingBook);
@@ -1528,7 +1528,7 @@ const Login = {
                     <div class="demo-accounts">
                         <p class="demo-title">演示账号</p>
                         <div class="demo-account"><span>管理员</span><code>admin / admin123</code></div>
-                        <div class="demo-account"><span>普通读者</span><code>reader / 123456</code></div>
+                        <div class="demo-account"><span>普通读者</span><code>张三 / 123456</code></div>
                     </div>
                 </div>
                 <p class="auth-copyright">© 2026 图书借阅管理系统</p>
