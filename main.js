@@ -1482,7 +1482,7 @@ const Login = {
         <div class="auth-container">
             <section class="auth-intro">
                 <router-link to="/login" class="auth-brand">
-                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.png" alt=""></span>
+                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.svg" alt=""></span>
                     <span class="brand-text"><strong>红绿灯</strong><small>图书借阅管理系统</small></span>
                 </router-link>
                 <div class="auth-intro-content">
@@ -1564,7 +1564,7 @@ const Register = {
         <div class="auth-container">
             <section class="auth-intro">
                 <router-link to="/login" class="auth-brand">
-                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.png" alt=""></span>
+                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.svg" alt=""></span>
                     <span class="brand-text"><strong>红绿灯</strong><small>图书借阅管理系统</small></span>
                 </router-link>
                 <div class="auth-intro-content">
