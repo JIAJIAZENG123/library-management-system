@@ -43,7 +43,7 @@ function initializeLocalStorage() {
             },
             { 
                 id: 5, 
-                title: 'Vue.js前端开发实战', 
+                title: 'Vue.js 前端开发实战', 
                 author: '张益辉、曹艳琴', 
                 isbn: '9787121302954', 
                 category: '教育', 
@@ -59,59 +59,188 @@ function initializeLocalStorage() {
                 username: 'admin', 
                 password: 'admin123', 
                 email: 'admin@library.com', 
-                isAdmin: true 
+                isAdmin: true,
+                avatar: '',
+                bio: '图书馆管理员，负责馆藏与读者服务。'
             },
             { 
                 id: 2, 
-                username: '张三', 
+                username: 'reader', 
                 password: '123456', 
-                email: 'zhangsan@example.com', 
-                isAdmin: false 
+                email: 'reader@library.com', 
+                isAdmin: false,
+                avatar: '',
+                bio: '热爱阅读的普通读者。'
             }
         ];
         
-        const initialBorrowRecords = [
-            { 
-                id: 1, 
-                userId: 2, 
-                username: '张三', 
-                bookId: 3, 
-                bookTitle: '解忧杂货店', 
-                borrowDate: new Date('2025-06-10').toISOString(), 
-                returnDate: new Date('2025-07-10').toISOString(), 
-                returned: false 
-            }
-        ];
+        const initialBorrowRecords = [];
         
       
         localStorage.setItem('books', JSON.stringify(initialBooks));
         localStorage.setItem('users', JSON.stringify(initialUsers));
         localStorage.setItem('borrowRecords', JSON.stringify(initialBorrowRecords));
+        localStorage.setItem('messages', '[]');
         localStorage.setItem('initialized', 'true');
         localStorage.setItem('nextBookId', '6');
         localStorage.setItem('nextUserId', '3');
-        localStorage.setItem('nextBorrowId', '2');
+        localStorage.setItem('nextBorrowId', '1');
     }
 }
 
 initializeLocalStorage();
 
+// ===================== 前后端通信层（local / online 双模式） =====================
+// local：演示模式，所有数据读写 localStorage（GitHub Pages 默认使用）
+// online：联调模式，通过 axios 调用 Spring Boot 后端，接口字段在此做映射
+const API_MODE = (window.LibraryApi && window.LibraryApi.mode) || 'local';
+const http = (window.LibraryApi && window.LibraryApi.http) || null;
+const onlineStore = { books: [], users: [], borrows: [], messages: [] };
+
+function apiData(response) {
+    return response && response.data;
+}
+
+function mapBookFromApi(book) {
+    return {
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        isbn: book.isbn,
+        category: book.category,
+        stock: book.stock,
+        description: book.description || '',
+        image_url: book.coverUrl || ''
+    };
+}
+
+function mapBookToApi(book) {
+    return {
+        title: book.title,
+        author: book.author,
+        isbn: book.isbn,
+        category: book.category,
+        stock: Number(book.stock) || 0,
+        coverUrl: book.image_url || '',
+        description: book.description || ''
+    };
+}
+
+function mapUserFromApi(user) {
+    return {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        isAdmin: user.role === 'ADMIN',
+        avatar: user.avatar || '',
+        bio: user.bio || '',
+        createdAt: user.createTime || null
+    };
+}
+
+function mapBorrowFromApi(record) {
+    return {
+        id: record.id,
+        userId: record.userId,
+        username: record.username,
+        bookId: record.bookId,
+        bookTitle: record.bookTitle,
+        borrowDate: record.borrowDate,
+        returnDate: record.dueDate,
+        actualReturnDate: record.returnDate,
+        returned: record.status === 'RETURNED',
+        status: record.status
+    };
+}
+
+function mapMessageFromApi(message) {
+    return {
+        id: message.id,
+        name: message.name,
+        bookTitle: message.bookTitle || '',
+        content: message.content,
+        userId: message.userId || null,
+        authorRole: message.authorRole === 'USER' ? 'reader' : 'guest',
+        createdAt: message.createTime,
+        reply: message.replyContent
+            ? { content: message.replyContent, repliedAt: message.repliedAt }
+            : null
+    };
+}
+
+function readSessionUser() {
+    try {
+        return JSON.parse(sessionStorage.getItem('currentUser') || 'null');
+    } catch (error) {
+        return null;
+    }
+}
+
+// 登录成功后一次性拉取全量数据到内存镜像，页面其余部分继续同步读取，避免大范围改造
+async function syncFromApi() {
+    if (API_MODE !== 'online' || !http) return;
+    const sessionUser = readSessionUser();
+    const booksResponse = await http.get('/api/books', { params: { page: 1, size: 1000 } });
+    onlineStore.books = (apiData(booksResponse).records || []).map(mapBookFromApi);
+    const borrowResponse = await http.get('/api/borrows', { params: { page: 1, size: 1000 } });
+    onlineStore.borrows = (apiData(borrowResponse).records || []).map(mapBorrowFromApi);
+    if (sessionUser && sessionUser.isAdmin) {
+        const usersResponse = await http.get('/api/users', { params: { page: 1, size: 1000 } });
+        onlineStore.users = (apiData(usersResponse).records || []).map(mapUserFromApi);
+    } else {
+        onlineStore.users = sessionUser ? [sessionUser] : [];
+    }
+    // 留言墙对所有登录读者可见，走公开接口读取
+    const messagesResponse = await http.get('/api/public/messages', { params: { page: 1, size: 1000 } });
+    onlineStore.messages = (apiData(messagesResponse).records || []).map(mapMessageFromApi);
+}
+
+// 借还书后刷新图书与借阅缓存
+async function refreshBorrowState() {
+    if (API_MODE !== 'online' || !http) return;
+    const booksResponse = await http.get('/api/books', { params: { page: 1, size: 1000 } });
+    onlineStore.books = (apiData(booksResponse).records || []).map(mapBookFromApi);
+    const borrowResponse = await http.get('/api/borrows', { params: { page: 1, size: 1000 } });
+    onlineStore.borrows = (apiData(borrowResponse).records || []).map(mapBorrowFromApi);
+}
+
 const dataService = {
+    sync: syncFromApi,
+
     getBooks() {
+        if (API_MODE === 'online') return onlineStore.books.slice();
         return JSON.parse(localStorage.getItem('books') || '[]');
     },
     
     getBookById(id) {
+        if (API_MODE === 'online') {
+            return onlineStore.books.find(book => book.id === parseInt(id));
+        }
         const books = this.getBooks();
         return books.find(book => book.id === parseInt(id));
     },
 
     getBooksByCategory(category) {
+        if (API_MODE === 'online') {
+            return category
+                ? onlineStore.books.filter(book => book.category === category)
+                : onlineStore.books.slice();
+        }
         const books = this.getBooks();
         return category ? books.filter(book => book.category === category) : books;
     },
 
-    addBook(book) {
+    async addBook(book) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.post('/api/books', mapBookToApi(book));
+                const created = mapBookFromApi(apiData(response));
+                onlineStore.books.unshift(created);
+                return created;
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const books = this.getBooks();
         const nextId = parseInt(localStorage.getItem('nextBookId') || '1');
         
@@ -124,7 +253,18 @@ const dataService = {
         return book;
     },
     
-    updateBook(book) {
+    async updateBook(book) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.put('/api/books/' + book.id, mapBookToApi(book));
+                const updated = mapBookFromApi(apiData(response));
+                const index = onlineStore.books.findIndex(item => item.id === updated.id);
+                if (index !== -1) onlineStore.books.splice(index, 1, updated);
+                return updated;
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const books = this.getBooks();
         const index = books.findIndex(b => b.id === book.id);
         
@@ -137,7 +277,16 @@ const dataService = {
         return null;
     },
 
-    deleteBook(id) {
+    async deleteBook(id) {
+        if (API_MODE === 'online') {
+            try {
+                await http.delete('/api/books/' + id);
+                onlineStore.books = onlineStore.books.filter(book => book.id !== parseInt(id));
+                return true;
+            } catch (error) {
+                return false;
+            }
+        }
         const books = this.getBooks();
         const newBooks = books.filter(book => book.id !== parseInt(id));
         
@@ -147,20 +296,51 @@ const dataService = {
     },
 
     getUsers() {
+        if (API_MODE === 'online') return onlineStore.users.slice();
         return JSON.parse(localStorage.getItem('users') || '[]');
     },
 
     getUserById(id) {
+        if (API_MODE === 'online') {
+            return onlineStore.users.find(user => user.id === parseInt(id)) || null;
+        }
         const users = this.getUsers();
         return users.find(user => user.id === parseInt(id));
     },
 
-    validateUser(username, password) {
+    async validateUser(username, password) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.post('/api/auth/login', { username, password });
+                const payload = apiData(response);
+                if (window.LibraryApi) window.LibraryApi.setToken(payload.token);
+                const user = mapUserFromApi(payload.user);
+                onlineStore.users = onlineStore.users.filter(item => item.id !== user.id);
+                onlineStore.users.unshift(user);
+                return user;
+            } catch (error) {
+                return null;
+            }
+        }
         const users = this.getUsers();
         return users.find(user => user.username === username && user.password === password);
     },
 
-    addUser(user) {
+    async addUser(user) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.post('/api/users', {
+                    username: user.username,
+                    email: user.email,
+                    password: user.password
+                });
+                const created = mapUserFromApi(apiData(response));
+                onlineStore.users.unshift(created);
+                return created;
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const users = this.getUsers();
         const nextId = parseInt(localStorage.getItem('nextUserId') || '1');
 
@@ -182,7 +362,39 @@ const dataService = {
         return user;
     },
 
-    updateUser(user) {
+    // 读者自助注册（online 走公开注册接口，local 复用本地新增逻辑）
+    async registerUser(user) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.post('/api/auth/register', {
+                    username: user.username,
+                    email: user.email,
+                    password: user.password
+                });
+                return mapUserFromApi(apiData(response));
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
+        return this.addUser(user);
+    },
+
+    async updateUser(user) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.put('/api/users/me', {
+                    email: user.email,
+                    avatar: user.avatar,
+                    bio: user.bio
+                });
+                const updated = mapUserFromApi(apiData(response));
+                const index = onlineStore.users.findIndex(item => item.id === updated.id);
+                if (index !== -1) onlineStore.users.splice(index, 1, updated);
+                return updated;
+            } catch (error) {
+                return null;
+            }
+        }
         const users = this.getUsers();
         const index = users.findIndex(item => item.id === user.id);
 
@@ -193,7 +405,24 @@ const dataService = {
         return users[index];
     },
 
-    updateAccount(account) {
+    async updateAccount(account) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.put('/api/users/' + account.id, {
+                    username: account.username,
+                    email: account.email
+                });
+                const updated = mapUserFromApi(apiData(response));
+                if (account.password) {
+                    await http.put('/api/users/' + account.id + '/password', { password: account.password });
+                }
+                const index = onlineStore.users.findIndex(item => item.id === updated.id);
+                if (index !== -1) onlineStore.users.splice(index, 1, updated);
+                return updated;
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const users = this.getUsers();
         const index = users.findIndex(user => user.id === account.id);
         if (index === -1) return { error: '账号不存在' };
@@ -224,7 +453,16 @@ const dataService = {
         return updated;
     },
 
-    deleteUser(id) {
+    async deleteUser(id) {
+        if (API_MODE === 'online') {
+            try {
+                await http.delete('/api/users/' + id);
+                onlineStore.users = onlineStore.users.filter(item => item.id !== parseInt(id));
+                return { success: true };
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const user = this.getUserById(id);
         if (!user) return { error: '账号不存在' };
         if (user.isAdmin) return { error: '管理员账号不能删除' };
@@ -238,15 +476,26 @@ const dataService = {
     },
 
     getBorrowRecords() {
+        if (API_MODE === 'online') return onlineStore.borrows.slice();
         return JSON.parse(localStorage.getItem('borrowRecords') || '[]');
     },
 
     getBorrowRecordsByUser(userId) {
+        if (API_MODE === 'online') {
+            return onlineStore.borrows.filter(record => record.userId === parseInt(userId));
+        }
         const records = this.getBorrowRecords();
         return records.filter(record => record.userId === parseInt(userId));
     },
  
     searchBorrowRecords(query) {
+        if (API_MODE === 'online') {
+            query = (query || '').toLowerCase();
+            return onlineStore.borrows.filter(record =>
+                (record.bookTitle || '').toLowerCase().includes(query) ||
+                (record.username || '').toLowerCase().includes(query)
+            );
+        }
         const records = this.getBorrowRecords();
         query = query.toLowerCase();
         
@@ -256,7 +505,16 @@ const dataService = {
         );
     },
     
-    borrowBook(userId, bookId) {
+    async borrowBook(userId, bookId) {
+        if (API_MODE === 'online') {
+            try {
+                await http.post('/api/borrows', { bookId: parseInt(bookId) });
+                await refreshBorrowState();
+                return { success: true };
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const user = this.getUserById(userId);
         const book = this.getBookById(bookId);
         
@@ -297,7 +555,16 @@ const dataService = {
     },
     
     // 归还图书
-    returnBook(recordId) {
+    async returnBook(recordId) {
+        if (API_MODE === 'online') {
+            try {
+                await http.put('/api/borrows/' + recordId + '/return');
+                await refreshBorrowState();
+                return { success: true };
+            } catch (error) {
+                return { error: error.message };
+            }
+        }
         const records = this.getBorrowRecords();
         const index = records.findIndex(r => r.id === parseInt(recordId));
         
@@ -324,10 +591,23 @@ const dataService = {
     },
     
     getMessages() {
+        if (API_MODE === 'online') return onlineStore.messages.slice();
         return JSON.parse(localStorage.getItem('messages') || '[]');
     },
 
-    addMessage(message) {
+    async addMessage(message) {
+        if (API_MODE === 'online') {
+            const payload = {
+                name: message.name,
+                bookTitle: message.bookTitle,
+                content: message.content
+            };
+            const url = message.userId ? '/api/messages' : '/api/public/messages';
+            const response = await http.post(url, payload);
+            const created = mapMessageFromApi(apiData(response));
+            onlineStore.messages.unshift(created);
+            return created;
+        }
         const messages = this.getMessages();
         const nextId = parseInt(localStorage.getItem('nextMessageId') || '1');
         const record = {
@@ -346,7 +626,18 @@ const dataService = {
         return record;
     },
 
-    replyToMessage(id, content) {
+    async replyToMessage(id, content) {
+        if (API_MODE === 'online') {
+            try {
+                const response = await http.put('/api/messages/' + id + '/reply', { content });
+                const updated = mapMessageFromApi(apiData(response));
+                const index = onlineStore.messages.findIndex(item => item.id === updated.id);
+                if (index !== -1) onlineStore.messages.splice(index, 1, updated);
+                return updated;
+            } catch (error) {
+                return null;
+            }
+        }
         const messages = this.getMessages();
         const index = messages.findIndex(message => message.id === id);
         if (index === -1) return null;
@@ -371,7 +662,86 @@ const dataService = {
 };
 
 
-// ... 之前的 dataService 代码保持不变 ...
+// ===================== 全局轻提示（替代原生 alert） =====================
+function showToast(message, type) {
+    let stack = document.getElementById('toast-stack');
+    if (!stack) {
+        stack = document.createElement('div');
+        stack.id = 'toast-stack';
+        stack.className = 'toast-stack';
+        document.body.appendChild(stack);
+    }
+    const toast = document.createElement('div');
+    toast.className = 'toast toast-' + (type || 'success');
+    const icon = document.createElement('span');
+    icon.className = 'toast-icon';
+    icon.textContent = type === 'error' ? '!' : '✓';
+    const text = document.createElement('span');
+    text.className = 'toast-text';
+    text.textContent = message;
+    toast.appendChild(icon);
+    toast.appendChild(text);
+    stack.appendChild(toast);
+    requestAnimationFrame(function () { toast.classList.add('toast-in'); });
+    setTimeout(function () {
+        toast.classList.remove('toast-in');
+        toast.classList.add('toast-out');
+        setTimeout(function () {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+        }, 260);
+    }, 3000);
+}
+
+function escapeHtml(text) {
+    return String(text == null ? '' : text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// ===================== 数字滚动组件（工作台指标） =====================
+const CountUp = {
+    props: { value: { type: Number, default: 0 } },
+    data() {
+        return { display: 0, frame: null };
+    },
+    watch: {
+        value: {
+            immediate: true,
+            handler(next) { this.animate(next); }
+        }
+    },
+    methods: {
+        animate(target) {
+            target = Number(target) || 0;
+            const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (reduce) {
+                this.display = target;
+                return;
+            }
+            if (this.frame) cancelAnimationFrame(this.frame);
+            const start = this.display;
+            const delta = target - start;
+            const startedAt = performance.now();
+            const step = (now) => {
+                const progress = Math.min(1, (now - startedAt) / 700);
+                const eased = 1 - Math.pow(1 - progress, 3);
+                this.display = Math.round(start + delta * eased);
+                if (progress < 1) {
+                    this.frame = requestAnimationFrame(step);
+                }
+            };
+            this.frame = requestAnimationFrame(step);
+        }
+    },
+    render(h) {
+        return h('span', this.display);
+    }
+};
+Vue.component('count-up', CountUp);
+
 
 // 定义 Vue 组件
 const Home = {
@@ -402,32 +772,7 @@ const Home = {
                                 <span>全部图书</span><span class="category-count">{{ books.length }}</span>
                             </button>
                         </li>
-                        <li>
-                            <button type="button" class="category-button" @click="selectCategory('小说')" :class="{ active: selectedCategory === '小说' }">
-                                <span>小说</span><span class="category-count">{{ categoryCount('小说') }}</span>
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="category-button" @click="selectCategory('文学')" :class="{ active: selectedCategory === '文学' }">
-                                <span>文学</span><span class="category-count">{{ categoryCount('文学') }}</span>
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="category-button" @click="selectCategory('历史')" :class="{ active: selectedCategory === '历史' }">
-                                <span>历史</span><span class="category-count">{{ categoryCount('历史') }}</span>
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="category-button" @click="selectCategory('烹饪美食')" :class="{ active: selectedCategory === '烹饪美食' }">
-                                <span>烹饪美食</span><span class="category-count">{{ categoryCount('烹饪美食') }}</span>
-                            </button>
-                        </li>
-                        <li>
-                            <button type="button" class="category-button" @click="selectCategory('自然科学')" :class="{ active: selectedCategory === '自然科学' }">
-                                <span>自然科学</span><span class="category-count">{{ categoryCount('自然科学') }}</span>
-                            </button>
-                        </li>
-                        <li v-for="category in filteredCategories" :key="category">
+                        <li v-for="category in categories" :key="category">
                             <button type="button" class="category-button" @click="selectCategory(category)" :class="{ active: selectedCategory === category }">
                                 <span>{{ category }}</span><span class="category-count">{{ categoryCount(category) }}</span>
                             </button>
@@ -445,13 +790,13 @@ const Home = {
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
                                 <circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path>
                             </svg>
-                            <input type="search" v-model="searchQuery" placeholder="搜索书名、作者或分类" aria-label="搜索馆藏图书" @input="filterBooks">
+                            <input type="search" v-model="searchQuery" placeholder="搜索书名、作者或分类" aria-label="搜索馆藏图书" @input="onSearchInput">
                         </div>
                         <span class="result-count">找到 {{ filteredBooks.length }} 本</span>
                     </div>
 
                     <div class="books-container" v-if="filteredBooks.length">
-                        <article v-for="book in filteredBooks" :key="book.id" class="book-card">
+                        <article v-for="(book, index) in filteredBooks" :key="book.id" class="book-card" :style="{ animationDelay: (Math.min(index, 12) * 45) + 'ms' }">
                             <router-link :to="'/book/' + book.id" class="book-image" :aria-label="'查看《' + book.title + '》详情'">
                                 <img v-if="book.image_url && !brokenCoverIds.includes(book.id)" :src="book.image_url" :alt="book.title + '封面'" loading="lazy" @error="brokenCoverIds.push(book.id)">
                                 <span v-else class="cover-placeholder"><span>{{ book.title }}</span><small>{{ book.author }}</small></span>
@@ -463,8 +808,8 @@ const Home = {
                                         {{ book.stock > 0 ? '可借 ' + book.stock + ' 本' : '暂无库存' }}
                                     </span>
                                 </div>
-                                <h3><router-link :to="'/book/' + book.id">{{ book.title }}</router-link></h3>
-                                <p class="book-author">{{ book.author }} 著</p>
+                                <h3><router-link :to="'/book/' + book.id"><span v-html="highlight(book.title)"></span></router-link></h3>
+                                <p class="book-author"><span v-html="highlight(book.author)"></span> 著</p>
                                 <p class="book-description">{{ book.description || '暂无图书简介。' }}</p>
                                 <div class="book-card-footer">
                                     <span class="book-isbn">ISBN {{ book.isbn }}</span>
@@ -493,14 +838,12 @@ const Home = {
             selectedCategory: '',
             searchQuery: '',
             filteredBooks: [],
-            brokenCoverIds: []
+            brokenCoverIds: [],
+            searchTimer: null
         };
     },
-    computed: {
-        filteredCategories() {
-            const hardcodedCategories = ['小说', '文学', '历史', '烹饪美食', '自然科学'];
-            return this.categories.filter(cat => !hardcodedCategories.includes(cat));
-        }
+    beforeDestroy() {
+        if (this.searchTimer) clearTimeout(this.searchTimer);
     },
     created() {
         this.loadBooks();
@@ -522,6 +865,20 @@ const Home = {
             this.selectedCategory = '';
             this.searchQuery = '';
             this.filterBooks();
+        },
+        // 搜索防抖：300ms 内连续输入只在最后一次触发过滤
+        onSearchInput() {
+            if (this.searchTimer) clearTimeout(this.searchTimer);
+            this.searchTimer = setTimeout(() => {
+                this.filterBooks();
+            }, 300);
+        },
+        highlight(text) {
+            const safe = escapeHtml(text);
+            const keyword = (this.searchQuery || '').trim();
+            if (!keyword) return safe;
+            const escapedKeyword = escapeHtml(keyword).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return safe.replace(new RegExp('(' + escapedKeyword + ')', 'gi'), '<mark>$1</mark>');
         },
         filterBooks() {
             let result = this.books;
@@ -574,10 +931,10 @@ const BookDetail = {
                             </div>
                         </div>
                         <div v-if="currentUser" class="book-actions">
-                            <button v-if="!isBorrowed" @click="borrowBook" :disabled="book.stock <= 0">
-                                {{ book.stock <= 0 ? '暂无可借' : '确认借阅' }}
+                            <button v-if="!isBorrowed" @click="borrowBook" :disabled="book.stock <= 0 || borrowLoading">
+                                {{ borrowLoading ? '处理中…' : (book.stock <= 0 ? '暂无可借' : '确认借阅') }}
                             </button>
-                            <button v-else class="button-secondary" @click="returnBook">归还图书</button>
+                            <button v-else class="button-secondary" @click="returnBook" :disabled="borrowLoading">{{ borrowLoading ? '处理中…' : '归还图书' }}</button>
                             <router-link to="/borrow-records" class="text-link">查看我的借阅记录</router-link>
                         </div>
                         <div v-else class="message-box">
@@ -597,12 +954,14 @@ const BookDetail = {
         return {
             book: null,
             borrowRecord: null,
-            coverError: false
+            coverError: false,
+            borrowLoading: false
         };
     },
     computed: {
         isBorrowed() {
             if (!this.currentUser) return false;
+            if (this.borrowRecord) return true;
             const records = dataService.getBorrowRecordsByUser(this.currentUser.id);
             return records.some(record => 
                 record.bookId === this.book.id && !record.returned
@@ -624,23 +983,27 @@ const BookDetail = {
                 );
             }
         },
-        borrowBook() {
-            if (!this.currentUser) return;
-            const result = dataService.borrowBook(this.currentUser.id, this.book.id);
+        async borrowBook() {
+            if (!this.currentUser || this.borrowLoading) return;
+            this.borrowLoading = true;
+            const result = await dataService.borrowBook(this.currentUser.id, this.book.id);
+            this.borrowLoading = false;
             if (result.error) {
-                alert(result.error);
+                showToast(result.error, 'error');
             } else {
-                alert('借阅成功');
+                showToast('借阅成功，借期 30 天');
                 this.loadBook();
             }
         },
-        returnBook() {
-            if (!this.borrowRecord) return;
-            const result = dataService.returnBook(this.borrowRecord.id);
+        async returnBook() {
+            if (!this.borrowRecord || this.borrowLoading) return;
+            this.borrowLoading = true;
+            const result = await dataService.returnBook(this.borrowRecord.id);
+            this.borrowLoading = false;
             if (result.error) {
-                alert(result.error);
+                showToast(result.error, 'error');
             } else {
-                alert('归还成功');
+                showToast('归还成功');
                 this.loadBook();
             }
         }
@@ -1031,10 +1394,10 @@ const Admin = {
             this.showAddModal = false;
             this.resetNewBook();
         },
-        addBook() {
+        async addBook() {
             // 确保分类已选择
             if (!this.newBook.category) {
-                alert('请选择一个分类');
+                showToast('请选择一个分类', 'error');
                 return;
             }
             
@@ -1043,15 +1406,14 @@ const Admin = {
                 this.newBook.image_url = 'https://via.placeholder.com/150x200?text=无封面';
             }
             
-            const result = dataService.addBook({ ...this.newBook });
+            const result = await dataService.addBook({ ...this.newBook });
             if (result.error) {
-                alert(result.error);
+                showToast(result.error, 'error');
             } else {
                 this.books.push(result);
                 this.filterBooks(); // 保留当前分类和搜索筛选
                 this.closeAddModal();
-                // 显示成功消息
-                alert('图书添加成功！');
+                showToast('图书添加成功');
             }
         },
         resetNewBook() {
@@ -1069,10 +1431,10 @@ const Admin = {
             this.editingBook = { ...book };
             this.showEditModal = true;
         },
-        updateBook() {
+        async updateBook() {
             // 确保分类已选择
             if (!this.editingBook.category) {
-                alert('请选择一个分类');
+                showToast('请选择一个分类', 'error');
                 return;
             }
             
@@ -1081,7 +1443,11 @@ const Admin = {
                 this.editingBook.image_url = 'https://via.placeholder.com/150x200?text=无封面';
             }
             
-            const result = dataService.updateBook(this.editingBook);
+            const result = await dataService.updateBook(this.editingBook);
+            if (result && result.error) {
+                showToast(result.error, 'error');
+                return;
+            }
             if (result) {
                 const index = this.books.findIndex(b => b.id === this.editingBook.id);
                 if (index !== -1) {
@@ -1089,23 +1455,22 @@ const Admin = {
                     this.filterBooks(); // 保留当前分类和搜索筛选
                 }
                 this.cancelEdit();
-                // 显示成功消息
-                alert('图书更新成功！');
+                showToast('图书更新成功');
             }
         },
         cancelEdit() {
             this.editingBook = null;
             this.showEditModal = false;
         },
-        deleteBook(id) {
+        async deleteBook(id) {
             if (confirm('确定要删除这本图书吗？此操作不可恢复。')) {
-                const success = dataService.deleteBook(id);
+                const success = await dataService.deleteBook(id);
                 if (success) {
                     this.books = this.books.filter(book => book.id !== id);
                     this.filteredBooks = this.filteredBooks.filter(book => book.id !== id);
-                    alert('图书已成功删除！');
+                    showToast('图书已删除');
                 } else {
-                    alert('删除失败，可能此图书正在被借阅中。');
+                    showToast('删除失败，可能此图书正在被借阅中', 'error');
                 }
             }
         }
@@ -1163,7 +1528,7 @@ const Login = {
                     <div class="demo-accounts">
                         <p class="demo-title">演示账号</p>
                         <div class="demo-account"><span>管理员</span><code>admin / admin123</code></div>
-                        <div class="demo-account"><span>普通读者</span><code>张三 / 123456</code></div>
+                        <div class="demo-account"><span>普通读者</span><code>reader / 123456</code></div>
                     </div>
                 </div>
                 <p class="auth-copyright">© 2026 图书借阅管理系统</p>
@@ -1178,14 +1543,23 @@ const Login = {
         };
     },
     methods: {
-        login() {
-            const user = dataService.validateUser(this.username, this.password);
-            if (user) {
-                this.$emit('login', user);
-                this.$router.push(user.isAdmin ? '/admin' : '/');
-            } else {
+        async login() {
+            this.error = '';
+            const user = await dataService.validateUser(this.username, this.password);
+            if (!user) {
                 this.error = '用户名或密码错误';
+                return;
             }
+            this.$emit('login', user);
+            if (API_MODE === 'online') {
+                try {
+                    await dataService.sync();
+                } catch (error) {
+                    showToast('后端数据同步失败：' + error.message, 'error');
+                }
+            }
+            showToast('欢迎回来，' + user.username);
+            this.$router.push(user.isAdmin ? '/admin' : '/');
         }
     }
 };
@@ -1299,14 +1673,14 @@ const Register = {
             
             return Object.keys(this.errors).length === 0;
         },
-        register() {
+        async register() {
             if (!this.validate()) return;
             
-            const result = dataService.addUser(this.user);
+            const result = await dataService.registerUser(this.user);
             if (result.error) {
-                alert(result.error);
+                showToast(result.error, 'error');
             } else {
-                alert('注册成功，请登录');
+                showToast('注册成功，请登录');
                 this.$router.push('/login');
             }
         }
@@ -1438,7 +1812,7 @@ const Profile = {
             this.bioStatus = '';
             this.editingBio = true;
         },
-        saveBio() {
+        async saveBio() {
             const content = this.bio.trim();
             if (content.length > 200) {
                 this.bioError = '个人简介不能超过 200 个字符。';
@@ -1446,7 +1820,7 @@ const Profile = {
             }
 
             try {
-                const result = dataService.updateUser({ ...this.currentUser, bio: content });
+                const result = await dataService.updateUser({ ...this.currentUser, bio: content });
                 if (!result) {
                     this.bioError = '保存失败，请重新登录后再试。';
                     return;
@@ -1455,6 +1829,7 @@ const Profile = {
                 this.bio = content;
                 this.bioStatus = '简介已保存';
                 this.editingBio = false;
+                showToast('个人简介已保存');
             } catch (error) {
                 this.bioError = '保存失败，请稍后重试。';
             }
@@ -1586,7 +1961,7 @@ const AccountManagement = {
             this.showModal = false;
             this.formError = '';
         },
-        saveAccount() {
+        async saveAccount() {
             const username = this.form.username.trim();
             const email = this.form.email.trim();
             const password = this.form.password.trim();
@@ -1601,8 +1976,8 @@ const AccountManagement = {
             }
 
             const result = this.editingId
-                ? dataService.updateAccount({ id: this.editingId, username, email, password })
-                : dataService.addUser({ username, email, password, isAdmin: false });
+                ? await dataService.updateAccount({ id: this.editingId, username, email, password })
+                : await dataService.addUser({ username, email, password, isAdmin: false });
             if (result.error) {
                 this.formError = result.error;
                 return;
@@ -1611,11 +1986,11 @@ const AccountManagement = {
             this.closeModal();
             this.actionMessage = this.editingId ? '读者账号已更新。' : '读者账号已创建。';
         },
-        removeAccount(user) {
+        async removeAccount(user) {
             if (!confirm('确定删除读者“' + user.username + '”吗？历史借阅记录会保留。')) return;
-            const result = dataService.deleteUser(user.id);
+            const result = await dataService.deleteUser(user.id);
             if (result.error) {
-                alert(result.error);
+                showToast(result.error, 'error');
                 return;
             }
             this.loadData();
@@ -1640,27 +2015,27 @@ const AdminDashboard = {
             <div class="dashboard-metrics">
                 <router-link to="/admin/books" class="metric-card metric-card-link">
                     <span class="metric-label">图书种类</span>
-                    <strong>{{ books.length }}<small>种</small></strong>
+                    <strong><count-up :value="books.length"></count-up><small>种</small></strong>
                     <span class="metric-subtext">{{ categorySegments.length }} 个馆藏分类</span>
                 </router-link>
                 <router-link to="/admin/books" class="metric-card metric-card-link">
                     <span class="metric-label">馆藏总册数</span>
-                    <strong>{{ totalCopies }}<small>册</small></strong>
+                    <strong><count-up :value="totalCopies"></count-up><small>册</small></strong>
                     <span class="metric-subtext">当前可借 {{ availableCopies }} 册</span>
                 </router-link>
                 <router-link to="/admin/accounts" class="metric-card metric-card-link">
                     <span class="metric-label">注册读者</span>
-                    <strong>{{ readerCount }}<small>人</small></strong>
+                    <strong><count-up :value="readerCount"></count-up><small>人</small></strong>
                     <span class="metric-subtext">进入账号管理</span>
                 </router-link>
                 <router-link :to="{ path: '/borrow-records', query: { status: 'borrowing' } }" class="metric-card metric-card-link">
                     <span class="metric-label">当前在借</span>
-                    <strong>{{ activeRecords.length }}<small>册</small></strong>
+                    <strong><count-up :value="activeRecords.length"></count-up><small>册</small></strong>
                     <span class="metric-subtext">查看未归还记录</span>
                 </router-link>
                 <router-link to="/messages" class="metric-card metric-card-link">
                     <span class="metric-label">留言总数</span>
-                    <strong>{{ messageCount }}<small>条</small></strong>
+                    <strong><count-up :value="messageCount"></count-up><small>条</small></strong>
                     <span class="metric-subtext">游客 {{ guestMessageCount }} · 读者 {{ readerMessageCount }}</span>
                 </router-link>
             </div>
@@ -1677,11 +2052,18 @@ const AdminDashboard = {
                                 <circle class="donut-base" cx="100" cy="100" r="70"></circle>
                                 <circle v-for="(segment, index) in categorySegments" :key="segment.name" class="donut-segment" cx="100" cy="100" r="70"
                                     :stroke="segment.color" :stroke-dasharray="segment.dashArray" :stroke-dashoffset="segment.dashOffset"
-                                    :style="{ animationDelay: (index * 0.08) + 's' }" @click="goToCategory(segment.name)">
+                                    :style="{ animationDelay: (index * 0.08) + 's' }" @click="goToCategory(segment.name)"
+                                    @mouseenter="hoverSegment(segment)" @mouseleave="hoverCategory = null">
                                     <title>{{ segment.name }}：{{ segment.count }} 种，占 {{ segment.percentage }}%，点击查看图书</title>
                                 </circle>
-                                <text class="donut-total" x="100" y="96" text-anchor="middle">{{ books.length }}</text>
-                                <text class="donut-label" x="100" y="118" text-anchor="middle">种图书</text>
+                                <template v-if="hoverCategory">
+                                    <text class="donut-total" x="100" y="96" text-anchor="middle">{{ hoverCategory.percentage }}%</text>
+                                    <text class="donut-label" x="100" y="118" text-anchor="middle">{{ hoverCategory.name }}</text>
+                                </template>
+                                <template v-else>
+                                    <text class="donut-total" x="100" y="96" text-anchor="middle">{{ books.length }}</text>
+                                    <text class="donut-label" x="100" y="118" text-anchor="middle">种图书</text>
+                                </template>
                             </svg>
                         </div>
                         <div class="chart-legend">
@@ -1710,8 +2092,14 @@ const AdminDashboard = {
                             <text class="trend-axis-value" x="30" y="194" text-anchor="end">0</text>
                             <polygon class="trend-area" :points="trendAreaPoints"></polygon>
                             <polyline class="trend-line" :points="trendPoints"></polyline>
+                            <g v-if="hoverPoint">
+                                <line class="trend-guide" :x1="hoverPoint.x" y1="20" :x2="hoverPoint.x" y2="190"></line>
+                                <rect class="trend-tooltip-box" :x="tooltipX" :y="hoverPoint.y - 44" width="100" height="26" rx="6"></rect>
+                                <text class="trend-tooltip-text" :x="tooltipX + 50" :y="hoverPoint.y - 27" text-anchor="middle">{{ hoverPoint.label }} · {{ hoverPoint.count }} 册</text>
+                            </g>
                             <g v-for="(point, index) in trendPointsData" :key="point.key">
-                                <circle class="trend-point" :cx="point.x" :cy="point.y" r="4.5" :style="{ animationDelay: (0.35 + index * 0.08) + 's' }" @click="goToBorrowDate(point.key)">
+                                <circle class="trend-point" :cx="point.x" :cy="point.y" r="4.5" :style="{ animationDelay: (0.35 + index * 0.08) + 's' }" @click="goToBorrowDate(point.key)"
+                                    @mouseenter="hoverPoint = point" @mouseleave="hoverPoint = null">
                                     <title>{{ point.fullDate }}：借阅 {{ point.count }} 册，点击查看当日记录</title>
                                 </circle>
                                 <text class="trend-value" :x="point.x" :y="point.y - 12" text-anchor="middle">{{ point.count }}</text>
@@ -1732,7 +2120,9 @@ const AdminDashboard = {
             books: [],
             users: [],
             records: [],
-            messages: []
+            messages: [],
+            hoverCategory: null,
+            hoverPoint: null
         };
     },
     computed: {
@@ -1829,6 +2219,10 @@ const AdminDashboard = {
         },
         trendAreaPoints() {
             return '42,190 ' + this.trendPoints + ' 636,190';
+        },
+        tooltipX() {
+            if (!this.hoverPoint) return 0;
+            return Math.min(536, Math.max(0, this.hoverPoint.x - 50));
         }
     },
     created() {
@@ -1841,6 +2235,9 @@ const AdminDashboard = {
     methods: {
         goToCategory(category) {
             this.$router.push({ path: '/admin/books', query: { category } });
+        },
+        hoverSegment(segment) {
+            this.hoverCategory = segment;
         },
         goToBorrowDate(date) {
             this.$router.push({ path: '/borrow-records', query: { date } });
@@ -1989,7 +2386,7 @@ const Messages = {
         syncMessages(event) {
             if (event.key === 'messages') this.loadMessages();
         },
-        submitMessage() {
+        async submitMessage() {
             const name = this.form.name.trim();
             const bookTitle = this.form.bookTitle.trim();
             const content = this.form.content.trim();
@@ -2006,7 +2403,7 @@ const Messages = {
             }
 
             try {
-                const record = dataService.addMessage({
+                const record = await dataService.addMessage({
                     name,
                     bookTitle,
                     content,
@@ -2017,6 +2414,7 @@ const Messages = {
                 this.form.bookTitle = '';
                 this.form.content = '';
                 this.success = '留言已发布，感谢你的推荐。';
+                showToast('留言已发布');
             } catch (error) {
                 this.error = '留言保存失败，请稍后重试。';
             }
@@ -2025,7 +2423,7 @@ const Messages = {
             if (message.authorRole === 'admin') return '管理员';
             return message.userId ? '普通读者' : '游客';
         },
-        submitReply(message) {
+        async submitReply(message) {
             if (!this.isAdmin) return;
 
             const content = (this.replyDrafts[message.id] || '').trim();
@@ -2037,7 +2435,7 @@ const Messages = {
             }
 
             try {
-                const result = dataService.replyToMessage(message.id, content);
+                const result = await dataService.replyToMessage(message.id, content);
                 if (!result) {
                     this.$set(this.replyErrors, message.id, '留言不存在，请刷新后重试。');
                     return;
@@ -2045,6 +2443,7 @@ const Messages = {
                 const index = this.messages.findIndex(item => item.id === message.id);
                 this.$set(this.messages, index, result);
                 this.replySuccessId = message.id;
+                showToast('回复已发布');
             } catch (error) {
                 this.$set(this.replyErrors, message.id, '回复保存失败，请稍后重试。');
             }
@@ -2062,16 +2461,16 @@ const Messages = {
 
 // 设置路由
 const routes = [
-    { path: '/', component: Home, props: true },
-    { path: '/book/:id', component: BookDetail, props: true },
-    { path: '/borrow-records', component: BorrowRecords, props: true },
-    { path: '/profile', component: Profile, props: true },
-    { path: '/messages', component: Messages, props: true },
-    { path: '/admin', component: AdminDashboard, props: true },
-    { path: '/admin/books', component: Admin, props: true },
-    { path: '/admin/accounts', component: AccountManagement, props: true },
-    { path: '/login', component: Login, props: true },
-    { path: '/register', component: Register, props: true }
+    { path: '/', component: Home, props: true, meta: { title: '馆藏图书' } },
+    { path: '/book/:id', component: BookDetail, props: true, meta: { title: '图书详情' } },
+    { path: '/borrow-records', component: BorrowRecords, props: true, meta: { title: '借阅记录' } },
+    { path: '/profile', component: Profile, props: true, meta: { title: '个人主页' } },
+    { path: '/messages', component: Messages, props: true, meta: { title: '读者留言' } },
+    { path: '/admin', component: AdminDashboard, props: true, meta: { title: '管理工作台' } },
+    { path: '/admin/books', component: Admin, props: true, meta: { title: '图书管理' } },
+    { path: '/admin/accounts', component: AccountManagement, props: true, meta: { title: '账号管理' } },
+    { path: '/login', component: Login, props: true, meta: { title: '登录' } },
+    { path: '/register', component: Register, props: true, meta: { title: '注册' } }
 ];
 
 // 创建路由实例
@@ -2101,12 +2500,29 @@ router.beforeEach((to, from, next) => {
     }
 });
 
-// 初始化 Vue 应用
-const app = new Vue({
-    el: '#app',
-    router,
-    data: {
-        currentUser: null,
+// 页面标题随路由变化
+router.afterEach((to) => {
+    const title = to.meta && to.meta.title ? to.meta.title : '图书借阅管理系统';
+    document.title = title + ' · 图书馆';
+});
+
+// 初始化 Vue 应用：online 模式下先拉取后端数据再挂载，保证各组件同步读取时已有数据
+async function bootstrapApp() {
+    if (API_MODE === 'online' && window.LibraryApi && window.LibraryApi.getToken()
+            && sessionStorage.getItem('currentUser')) {
+        try {
+            await syncFromApi();
+        } catch (error) {
+            console.warn('在线数据初始化失败', error);
+        }
+    }
+
+    new Vue({
+        el: '#app',
+        router,
+        data: {
+            currentUser: null,
+            isLocalMode: API_MODE === 'local',
         showUserMenu: false,
         showAvatarModal: false,
         avatarPreview: '',
@@ -2211,11 +2627,11 @@ const app = new Vue({
             };
             reader.readAsDataURL(file);
         },
-        saveAvatar() {
+        async saveAvatar() {
             const updatedUser = { ...this.currentUser, avatar: this.avatarPreview };
 
             try {
-                const result = dataService.updateUser(updatedUser);
+                const result = await dataService.updateUser(updatedUser);
                 if (!result) {
                     this.avatarError = '当前用户不存在，请重新登录后再试。';
                     return;
@@ -2223,6 +2639,7 @@ const app = new Vue({
 
                 this.currentUser = result;
                 sessionStorage.setItem('currentUser', JSON.stringify(result));
+                showToast('头像已更新');
                 this.closeAvatarSettings();
             } catch (error) {
                 this.avatarError = '保存失败，浏览器存储空间不足，请更换图片后重试。';
@@ -2233,7 +2650,11 @@ const app = new Vue({
             this.showAvatarModal = false;
             this.currentUser = null;
             sessionStorage.removeItem('currentUser');
+            if (window.LibraryApi) window.LibraryApi.clearToken();
             this.$router.push('/login');
         }
     }
-});
+    });
+}
+
+bootstrapApp();

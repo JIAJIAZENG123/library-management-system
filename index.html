@@ -6,6 +6,8 @@
     <title>图书馆 · 图书借阅管理系统</title>
     <script src="vue.js"></script>
     <script src="vue-router.js"></script>
+    <script src="axios.min.js"></script>
+    <script src="api.js"></script>
     <style>
         * {
             box-sizing: border-box;
@@ -3026,10 +3028,206 @@
                 animation: none !important;
             }
         }
+        /* ===== 增强动效与交互反馈 ===== */
+        .demo-mode-badge {
+            position: fixed;
+            right: 18px;
+            bottom: 18px;
+            z-index: 3000;
+            padding: 6px 13px;
+            border-radius: 999px;
+            background: rgba(49, 91, 73, .92);
+            color: #f4f6f2;
+            font-size: 11px;
+            letter-spacing: .02em;
+            box-shadow: 0 8px 22px rgba(31, 45, 37, .2);
+            pointer-events: none;
+        }
+
+        .toast-stack {
+            position: fixed;
+            top: 84px;
+            right: 24px;
+            z-index: 4000;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            pointer-events: none;
+        }
+
+        .toast {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 210px;
+            max-width: 340px;
+            padding: 12px 16px;
+            border-radius: 12px;
+            background: #fff;
+            border: 1px solid #e3e8e2;
+            color: var(--ink);
+            font-size: 13px;
+            box-shadow: 0 14px 36px rgba(32, 45, 38, .16);
+            opacity: 0;
+            transform: translateX(26px);
+            transition: opacity .24s ease, transform .24s ease;
+        }
+
+        .toast-in {
+            opacity: 1;
+            transform: translateX(0);
+        }
+
+        .toast-out {
+            opacity: 0;
+            transform: translateX(26px);
+        }
+
+        .toast-icon {
+            flex: 0 0 auto;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            color: #fff;
+            background: var(--green);
+        }
+
+        .toast-error .toast-icon {
+            background: var(--accent);
+        }
+
+        .toast-text {
+            line-height: 1.5;
+        }
+
+        /* 路由切换过渡 */
+        .page-enter-active,
+        .page-leave-active {
+            transition: opacity .22s ease, transform .22s ease;
+        }
+
+        .page-enter {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+
+        .page-leave-to {
+            opacity: 0;
+            transform: translateY(-6px);
+        }
+
+        /* 图书卡片错峰进场 */
+        .book-card {
+            animation: card-rise .5s cubic-bezier(.2, .7, .2, 1) backwards;
+        }
+
+        @keyframes card-rise {
+            from {
+                opacity: 0;
+                transform: translateY(14px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* 导航当前项滑动下划线 */
+        .navbar a::after {
+            opacity: 1;
+            transform: scaleX(0);
+            transform-origin: center;
+            transition: transform .28s ease, background-color .2s ease;
+        }
+
+        .navbar a.router-link-active::after,
+        .navbar a.router-link-exact-active::after {
+            transform: scaleX(1);
+        }
+
+        /* 分类侧栏选中项左侧竖条滑入 */
+        .category-button {
+            position: relative;
+        }
+
+        .category-button::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 9px;
+            bottom: 9px;
+            width: 3px;
+            border-radius: 0 2px 2px 0;
+            background: rgba(255, 255, 255, .85);
+            transform: scaleY(0);
+            transform-origin: center;
+            transition: transform .22s ease;
+        }
+
+        .category-button.active::before {
+            transform: scaleY(1);
+        }
+
+        /* 搜索关键词高亮 */
+        mark {
+            padding: 0 1px;
+            border-radius: 3px;
+            background: #f6e2a8;
+            color: inherit;
+        }
+
+        /* 饼图扇区悬停微外扩 */
+        .donut-segment {
+            transition: stroke-width .2s ease, transform .2s ease;
+        }
+
+        .donut-segment:hover {
+            transform: rotate(-90deg) scale(1.035);
+        }
+
+        /* 折线图悬停参考线与提示框 */
+        .trend-guide {
+            stroke: rgba(49, 91, 73, .4);
+            stroke-width: 1;
+            stroke-dasharray: 3 3;
+        }
+
+        .trend-tooltip-box {
+            fill: #ffffff;
+            stroke: #dfe6de;
+            stroke-width: 1;
+        }
+
+        .trend-tooltip-text {
+            fill: var(--ink);
+            font-size: 10px;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .book-card {
+                animation: none;
+            }
+            .page-enter-active,
+            .page-leave-active,
+            .toast {
+                transition: none;
+            }
+            .donut-segment:hover {
+                transform: rotate(-90deg);
+            }
+        }
+
     </style>
 </head>
 <body>
     <div id="app">
+        <div class="demo-mode-badge" v-if="isLocalMode" title="当前为纯前端演示模式，数据保存在浏览器本地">
+            演示模式 · 数据存于浏览器本地
+        </div>
         <header class="app-header" v-if="$route.path !== '/login' && $route.path !== '/register'">
             <div class="header-inner">
                 <router-link to="/" class="brand" aria-label="返回馆藏首页">
@@ -3088,7 +3286,9 @@
         </header>
 
         <main :class="$route.path === '/login' || $route.path === '/register' ? 'auth-main' : 'container'">
-            <router-view :current-user="currentUser" @login="handleLogin" @open-avatar="openAvatarSettings" @profile-updated="handleProfileUpdate"></router-view>
+            <transition name="page" mode="out-in">
+                <router-view :key="$route.path" :current-user="currentUser" @login="handleLogin" @open-avatar="openAvatarSettings" @profile-updated="handleProfileUpdate"></router-view>
+            </transition>
         </main>
 
         <div class="modal-overlay" v-if="showAvatarModal && currentUser" @click.self="closeAvatarSettings">
@@ -3129,6 +3329,8 @@
             </div>
         </footer>
     </div>
+
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 
     <script src="main.js"></script>
 </body>
