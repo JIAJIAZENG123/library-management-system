@@ -61,7 +61,7 @@ function initializeLocalStorage() {
                 email: 'admin@library.com', 
                 isAdmin: true,
                 avatar: '',
-                bio: '红绿灯管理员，负责馆藏与读者服务。'
+                bio: '图书馆管理员，负责馆藏与读者服务。'
             },
             { 
                 id: 2, 
@@ -1507,7 +1507,7 @@ const Login = {
                     <div class="auth-header">
                         <span class="auth-eyebrow">WELCOME BACK</span>
                         <h2>登录账号</h2>
-                        <p class="auth-subtitle">使用你的账号进入红绿灯</p>
+                        <p class="auth-subtitle">使用你的账号进入图书馆</p>
                     </div>
                     <form @submit.prevent="login" class="auth-form">
                         <div class="form-group">
@@ -1700,7 +1700,7 @@ const Profile = {
                     <div>
                         <p class="eyebrow">READER PROFILE</p>
                         <h1>{{ currentUser.username }}</h1>
-                        <p>{{ currentUser.isAdmin ? '红绿灯管理员' : '普通读者' }} · {{ currentUser.email }}</p>
+                        <p>{{ currentUser.isAdmin ? '图书馆管理员' : '普通读者' }} · {{ currentUser.email }}</p>
                     </div>
                 </div>
                 <button type="button" class="button-secondary" @click="$emit('open-avatar')">更换头像</button>
@@ -2258,7 +2258,7 @@ const Messages = {
                 <div>
                     <p class="eyebrow">READER MESSAGES</p>
                     <h1>{{ isAdmin ? '留言管理' : '读者留言' }}</h1>
-                    <p class="page-description">{{ isAdmin ? '同步查看游客和普通读者的留言，并进行回复。' : '想读什么书、希望红绿灯增加什么馆藏，都可以写下来。' }}</p>
+                    <p class="page-description">{{ isAdmin ? '同步查看游客和普通读者的留言，并进行回复。' : '想读什么书、希望图书馆增加什么馆藏，都可以写下来。' }}</p>
                 </div>
                 <div class="collection-total"><strong>{{ messages.length }}</strong>条留言</div>
             </div>
