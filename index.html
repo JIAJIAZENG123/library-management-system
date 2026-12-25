@@ -192,6 +192,23 @@
             height: 23px;
         }
 
+        /* 换成真实 logo 图片后：去掉绿色底块，让透明背景的红绿灯图标直接显示 */
+        .brand-mark--logo {
+            background: transparent;
+            border-radius: 0;
+        }
+
+        .brand-mark--logo img {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: block;
+        }
+
+        .auth-brand .brand-mark--logo {
+            border: none;
+        }
+
         .brand-text {
             display: flex;
             flex-direction: column;
@@ -3231,12 +3248,7 @@
         <header class="app-header" v-if="$route.path !== '/login' && $route.path !== '/register'">
             <div class="header-inner">
                 <router-link to="/" class="brand" aria-label="返回馆藏首页">
-                    <span class="brand-mark" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M3.5 5.5c3.2-.8 6-.2 8.5 1.8v12c-2.5-2-5.3-2.6-8.5-1.8z"/>
-                            <path d="M20.5 5.5c-3.2-.8-6-.2-8.5 1.8v12c2.5-2 5.3-2.6 8.5-1.8z"/>
-                        </svg>
-                    </span>
+                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.png" alt=""></span>
                     <span class="brand-text">
                         <strong>红绿灯</strong>
                         <small>LIBRARY MANAGEMENT</small>

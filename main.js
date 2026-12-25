@@ -1482,12 +1482,7 @@ const Login = {
         <div class="auth-container">
             <section class="auth-intro">
                 <router-link to="/login" class="auth-brand">
-                    <span class="brand-mark" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M3.5 5.5c3.2-.8 6-.2 8.5 1.8v12c-2.5-2-5.3-2.6-8.5-1.8z"/>
-                            <path d="M20.5 5.5c-3.2-.8-6-.2-8.5 1.8v12c2.5-2 5.3-2.6 8.5-1.8z"/>
-                        </svg>
-                    </span>
+                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.png" alt=""></span>
                     <span class="brand-text"><strong>红绿灯</strong><small>图书借阅管理系统</small></span>
                 </router-link>
                 <div class="auth-intro-content">
@@ -1569,12 +1564,7 @@ const Register = {
         <div class="auth-container">
             <section class="auth-intro">
                 <router-link to="/login" class="auth-brand">
-                    <span class="brand-mark" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M3.5 5.5c3.2-.8 6-.2 8.5 1.8v12c-2.5-2-5.3-2.6-8.5-1.8z"/>
-                            <path d="M20.5 5.5c-3.2-.8-6-.2-8.5 1.8v12c2.5-2 5.3-2.6 8.5-1.8z"/>
-                        </svg>
-                    </span>
+                    <span class="brand-mark brand-mark--logo" aria-hidden="true"><img src="logo.png" alt=""></span>
                     <span class="brand-text"><strong>红绿灯</strong><small>图书借阅管理系统</small></span>
                 </router-link>
                 <div class="auth-intro-content">
