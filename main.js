@@ -91,7 +91,7 @@ function initializeLocalStorage() {
 initializeLocalStorage();
 
 // ===================== 前后端通信层（local / online 双模式） =====================
-// local：演示模式，所有数据读写 localStorage（GitHub Pages 默认使用）
+// local：本地数据模式，所有数据读写 localStorage（GitHub Pages 默认使用）
 // online：联调模式，通过 axios 调用 Spring Boot 后端，接口字段在此做映射
 const API_MODE = (window.LibraryApi && window.LibraryApi.mode) || 'local';
 const http = (window.LibraryApi && window.LibraryApi.http) || null;
@@ -1520,11 +1520,6 @@ const Login = {
                         <p>还没有账号？<router-link to="/register" class="auth-link">注册读者账号</router-link></p>
                     </div>
                     <p class="guest-message-entry">想推荐好书？<router-link to="/messages" class="auth-link">以游客身份去留言 <span aria-hidden="true">→</span></router-link></p>
-                    <div class="demo-accounts">
-                        <p class="demo-title">演示账号</p>
-                        <div class="demo-account"><span>管理员</span><code>admin / admin123</code></div>
-                        <div class="demo-account"><span>普通读者</span><code>张三 / 123456</code></div>
-                    </div>
                 </div>
                 <p class="auth-copyright">© 2026 图书借阅管理系统</p>
             </section>
@@ -2512,7 +2507,6 @@ async function bootstrapApp() {
         router,
         data: {
             currentUser: null,
-            isLocalMode: API_MODE === 'local',
         showUserMenu: false,
         showAvatarModal: false,
         avatarPreview: '',
