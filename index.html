@@ -1492,41 +1492,6 @@
             text-decoration: underline;
         }
 
-        .demo-accounts {
-            margin-top: 28px;
-            padding-top: 20px;
-            border-top: 1px solid var(--line);
-        }
-
-        .demo-title {
-            margin-bottom: 9px;
-            color: var(--muted);
-            font-size: 11px;
-        }
-
-        .demo-account {
-            display: flex;
-            margin-top: 7px;
-            padding: 8px 11px;
-            border: 1px solid #e4e3dc;
-            border-radius: 5px;
-            background: #f2f1eb;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            font-size: 11px;
-        }
-
-        .demo-account span {
-            color: #6d756f;
-        }
-
-        .demo-account code {
-            color: var(--green);
-            font-family: "SFMono-Regular", Consolas, monospace;
-            font-size: 11px;
-        }
-
         .auth-copyright {
             margin-top: 48px;
             color: #a0a49f;
@@ -3046,21 +3011,6 @@
             }
         }
         /* ===== 增强动效与交互反馈 ===== */
-        .demo-mode-badge {
-            position: fixed;
-            right: 18px;
-            bottom: 18px;
-            z-index: 3000;
-            padding: 6px 13px;
-            border-radius: 999px;
-            background: rgba(49, 91, 73, .92);
-            color: #f4f6f2;
-            font-size: 11px;
-            letter-spacing: .02em;
-            box-shadow: 0 8px 22px rgba(31, 45, 37, .2);
-            pointer-events: none;
-        }
-
         .toast-stack {
             position: fixed;
             top: 84px;
@@ -3242,9 +3192,6 @@
 </head>
 <body>
     <div id="app">
-        <div class="demo-mode-badge" v-if="isLocalMode" title="当前为纯前端演示模式，数据保存在浏览器本地">
-            演示模式 · 数据存于浏览器本地
-        </div>
         <header class="app-header" v-if="$route.path !== '/login' && $route.path !== '/register'">
             <div class="header-inner">
                 <router-link to="/" class="brand" aria-label="返回馆藏首页">
